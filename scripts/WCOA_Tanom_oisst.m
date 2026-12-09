@@ -9,9 +9,11 @@ clear; close all
 
 clim_period = [datetime(2007,1,1) datetime(2026,12,31)];    % Climatology baseline time decided at 
                                                             % WCOA Temperature Indicator Workshop
-plot_period = [datetime(1981,9,1) datetime(2026,12,31)];    % Time period to be displayed on plots                                                          
-
+plotRange = 'clim';                                         % 'full' to plot the full time range 
+                                                            % for each dataset; 'clim' to plot only 
+                                                            % the climatology period
 dataPath = '~/Desktop/NHLine/Temperature/WCOA_Temp_Indicator/data/';
+outputPath = '~/Desktop/NHLine/Temperature/WCOA_Temp_Indicator/output/';
 
 % List mooring sites
 siteFlag{1} = 'delMar';     siteName{1} = 'Del Mar';                      
@@ -53,7 +55,7 @@ smooth_anomaly_step = 'after';          % Smooth anomalies before standardizing 
 
 for siteLoop = 1:length(siteFlag)
 figurePath = ['~/Desktop/NHLine/Temperature/WCOA_Temp_Indicator/figures/oisst/',siteFlag{siteLoop},'/'];
-file = fullfile(dataPath,['oisst_',siteFlag{siteLoop},'.csv']);
+file = fullfile(dataPath,[siteFlag{siteLoop},'-oisst.csv']);
 TT = readtable(file);
 
 % Calculate daily climatology of temperature
@@ -90,6 +92,12 @@ anomSurf = TT.sst - smoothClimSurf(days,:);
 clear dailyClimSurf SurfDummy
 
 % Plot temperature time series and climatology
+switch plotRange
+    case 'full'
+        plot_period = [min(TT.time) clim_period(2)];   % Display the full period for each dataset                                                                                                                    
+    case 'clim'
+        plot_period = clim_period;   % Display only the climatology period                                                                                                                    
+end
 figure(1); clf; set(gcf,'WindowStyle', 'normal','position',[515 700 1394 420]); hold on
 plot(TT.time,smoothClimSurf(days),'k','linewidth',1.5)
 plot(TT.time,TT.sst,'color',red); 
@@ -98,7 +106,12 @@ set(gca,'xlim',plot_period)
 ylabel('\circC'); box on; grid on
 tt = ['OISST at ',siteName{siteLoop}]; title(tt)
 set(gcf,'color','white')
-tt = fullfile(figurePath,['T1_clim_',siteFlag{siteLoop},'_oisst.png']);
+switch plotRange
+    case 'full'
+        tt = fullfile(figurePath,['T1_clim_fullTimeRange_',siteFlag{siteLoop},'_oisst.png']);
+    case 'clim'
+        tt = fullfile(figurePath,['T1_clim_',siteFlag{siteLoop},'_oisst.png']);
+end
 exportgraphics(gcf,tt)
 
 figure(2); clf; set(gcf,'WindowStyle', 'normal','position',[515 700 1394 420]); hold on
@@ -247,13 +260,24 @@ yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold on
 plot(TT.time,anomSurf,'color',blue,'linewidth',1.5); 
 plot(TT.time,stdAnomSurf,'color',green,'linewidth',1.5)
 plot(TT.time,smoothAnomSurf,'color',magenta,'linewidth',2); 
+switch smooth_anomaly_step
+    case 'before'
+        legend('T Anomaly (\circC)','Smoothed T Anomaly (\circC)','Standardized Smoothed T Anomaly (\sigma)','box','off','location','southeast')
+    case 'after'
+        legend('T Anomaly (\circC)','Standardized T Anomaly (\sigma)','Smoothed Standardized T Anomaly (\sigma)','box','off','location','southeast')
+end
 set(gca,'ylim',[-6 6],'fontsize',16); box on; grid on
 set(gca,'xlim',plot_period)
 tt = ['Standardized OISST Anomaly at ',titleTag{siteLoop}];title(tt)
 set(gcf,'color','white')
 switch filterDirection
     case 'centered'
+        switch plotRange
+            case 'full'
+        tt = fullfile(figurePath,['T3_standardAnom_fullTimeRange_',num2str(winLengthAnomaly),'dayCenteredFilter_',char(siteTag{siteLoop}),'_oisst.png']);
+            case 'clim'
         tt = fullfile(figurePath,['T3_standardAnom_',num2str(winLengthAnomaly),'dayCenteredFilter_',siteTag{siteLoop},'_oisst.png']);
+        end
     case 'trailing'
         tt = fullfile(figurePath,['T3_standardAnom_',num2str(winLengthAnomaly(1)+1),'dayTrailingFilter_',siteTag{siteLoop},'_oisst.png']);
 end
@@ -265,6 +289,12 @@ yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold on
 plot(TT.time(ind),anomSurf(ind),'color',blue,'linewidth',1.5); 
 plot(TT.time(ind),stdAnomSurf(ind),'color',green,'linewidth',1.5)
 plot(TT.time(ind),smoothAnomSurf(ind),'color',magenta,'linewidth',2); 
+switch smooth_anomaly_step
+    case 'before'
+        legend('T Anomaly (\circC)','Smoothed T Anomaly (\circC)','Standardized Smoothed T Anomaly (\sigma)','box','off','location','southeast')
+    case 'after'
+        legend('T Anomaly (\circC)','Standardized T Anomaly (\sigma)','Smoothed Standardized T Anomaly (\sigma)','box','off','location','southeast')
+end
 set(gca,'ylim',[-6 6],'fontsize',16); box on; grid on
 set(gca,'xlim',[datetime(2015,1,1) datetime(2017,1,1)])
 tt = ['Standardized OISST Anomaly at ', titleTag{siteLoop}]; title(tt);
@@ -283,6 +313,12 @@ yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold on
 plot(TT.time(ind),anomSurf(ind),'color',blue,'linewidth',1.5); 
 plot(TT.time(ind),stdAnomSurf(ind),'color',green,'linewidth',1.5)
 plot(TT.time(ind),smoothAnomSurf(ind),'color',magenta,'linewidth',2); 
+switch smooth_anomaly_step
+    case 'before'
+        legend('T Anomaly (\circC)','Smoothed T Anomaly (\circC)','Standardized Smoothed T Anomaly (\sigma)','box','off','location','southeast')
+    case 'after'
+        legend('T Anomaly (\circC)','Standardized T Anomaly (\sigma)','Smoothed Standardized T Anomaly (\sigma)','box','off','location','southeast')
+end
 set(gca,'ylim',[-6 6],'fontsize',16); box on; grid on
 set(gca,'xlim',[datetime(2025,1,1) datetime(2027,1,1)])
 tt = ['Standardized OISST Anomaly at ', titleTag{siteLoop}]; title(tt);
@@ -301,68 +337,184 @@ timeAnom{siteLoop} = TT.time;
 end
 %%
 timeBase = min(cellfun(@(x) min(x, [], 'all'), timeAnom)):1:max(cellfun(@(x) max(x, [], 'all'), timeAnom)); timeBase = timeBase(:);
+switch plotRange
+    case 'full'
+        plot_period = [timeBase(1) clim_period(2)];                                                                                                                       
+end
 AnomSurfInt = cellfun(@(x, y) interp1(x, y, timeBase),timeAnom,finalAnomSurf,'UniformOutput',false);
 TTsurf = timetable(timeBase, [AnomSurfInt{:}],'VariableNames',{'AnomSurf'});
+TTsurfQuarterly = retime(TTsurf,'quarterly','mean');
 TTsurfAnnual = retime(TTsurf,'yearly','mean');
 ind = find(timeBase >= datetime(2026,1,1) & timeBase <= datetime(2026,12,31));
 surfMean = mean(TTsurf.AnomSurf(ind,:),1,'omitnan');
 surfCum = sum(TTsurf.AnomSurf(ind,:),1,'omitnan');
+ind = find(timeBase >= datetime(2026,1,1) & timeBase <= datetime(2026,3,31));
+surfQ1Mean = mean(TTsurf.AnomSurf(ind,:),1,'omitnan');
+surfQ1Cum = sum(TTsurf.AnomSurf(ind,:),1,'omitnan');
+ind = find(timeBase >= datetime(2026,4,1) & timeBase <= datetime(2026,6,30));
+surfQ2Mean = mean(TTsurf.AnomSurf(ind,:),1,'omitnan');
+surfQ2Cum = sum(TTsurf.AnomSurf(ind,:),1,'omitnan');
+ind = find(timeBase >= datetime(2026,7,1) & timeBase <= datetime(2026,9,30));
+surfQ3Mean = mean(TTsurf.AnomSurf(ind,:),1,'omitnan');
+surfQ3Cum = sum(TTsurf.AnomSurf(ind,:),1,'omitnan');
+ind = find(timeBase >= datetime(2026,10,1) & timeBase <= datetime(2026,12,31));
+surfQ4Mean = mean(TTsurf.AnomSurf(ind,:),1,'omitnan');
+surfQ4Cum = sum(TTsurf.AnomSurf(ind,:),1,'omitnan');
 
+figurePath = [fileparts(strip(figurePath, 'right', filesep)), filesep];
 figure(10); clf; set(gcf,'WindowStyle', 'normal','position',[515 700 1394 420])
-ax1 = subplot(1,1,1); colororder(ax1,[gold; red; purple; blue; green])
+ax1 = subplot(1,1,1); colororder(ax1,[red; blue; green; purple; gold])
 yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold on
-plot(ax1, TTsurf.timeBase,TTsurf.AnomSurf,'linewidth',1.5,'MarkerSize', 15); 
+plot(ax1, TTsurf.timeBase,TTsurf.AnomSurf,'linewidth',1.5); 
 legend(titleTag,'location','south','box','off','orientation','horizontal')
 set(gca,'xlim',plot_period,'ylim',[-5 5],'ytick',-5:1:5,'fontsize',16); box on; grid on;
+ylabel('Standard Deviations')
 title('Daily OISST Standardized Temperature Anomaly');
 set(gcf,'color','white')
-tt = fullfile(figurePath,'DailyAnomAllSites.png'); exportgraphics(gcf,tt); 
+switch plotRange
+    case 'full'
+        tt = fullfile(figurePath,'DailyAnomAllSites_fullTimeRange_oisst.png'); exportgraphics(gcf,tt); 
+    case 'clim'
+        tt = fullfile(figurePath,'DailyAnomAllSites_oisst.png'); exportgraphics(gcf,tt); 
+end
 
 figure(11); clf; set(gcf,'WindowStyle', 'normal','position',[515 700 1394 420])
-ax1 = subplot(1,1,1); colororder(ax1,[gold; red; purple; blue; green])
+ind = find(TTsurf.timeBase > datetime(2025,1,1) & TTsurf.timeBase < datetime(2027,1,1)); TTtemp = TTsurf(ind,:);
+ax1 = subplot(1,1,1); colororder(ax1,[red; blue; green; purple; gold])
+yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold on
+plot(ax1, TTtemp.timeBase,TTtemp.AnomSurf,'linewidth',1.5); 
+legend(titleTag,'location','south','box','off','orientation','horizontal')
+set(gca,'xlim',[datetime(2025,1,1) datetime(2027,1,1)])
+set(gca,'ylim',[-5 5],'ytick',-5:1:5,'fontsize',16); box on; grid on;
+ylabel('Standard Deviations')
+title('Daily OISST Standardized Temperature Anomaly');
+set(gcf,'color','white')
+tt = fullfile(figurePath,'DailyAnomAllSites_20252026_oisst.png'); exportgraphics(gcf,tt); 
+
+figure(12); clf; set(gcf,'WindowStyle', 'normal','position',[515 700 1394 420])
+ax1 = subplot(1,1,1); colororder(ax1,[red; blue; green; purple; gold])
+yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold(ax1,'on')
+h1 = plot(ax1, TTsurfQuarterly.timeBase,TTsurfQuarterly.AnomSurf,'.-','linewidth',1.5,'MarkerSize', 15); 
+legend(titleTag,'location','south','box','off','orientation','horizontal')
+set(gca,'xlim',plot_period,'ylim',[-3 3],'fontsize',16); box on; grid on;
+ylabel('Standard Deviations')
+title('Quarterly Mean Surface Standardized Temperature Anomaly');
+leftVals  = [surfQ1Mean; surfQ2Mean; surfQ3Mean; surfQ4Mean].';
+rightVals = [surfQ1Cum;  surfQ2Cum;  surfQ3Cum;  surfQ4Cum].';
+addSideStats(ax1, h1, leftVals, rightVals, {'2026 Mean', '(\sigma)'}, {'2026 Cumul.', '(\sigma·days)'});
+set(gcf,'color','white')
+switch plotRange
+    case 'full'
+        tt = fullfile(figurePath,'QuarterlyAnomAllSites_fullTimeRange_oisst.png'); exportgraphics(gcf,tt); 
+    case 'clim'
+        tt = fullfile(figurePath,'QuarterlyAnomAllSites_oisst.png'); exportgraphics(gcf,tt); 
+end
+
+figure(13); clf; set(gcf,'WindowStyle', 'normal','position',[515 700 1394 420])
+ax1 = subplot(1,1,1); colororder(ax1,[red; blue; green; purple; gold])
 yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold(ax1,'on')
 h1 = plot(ax1, TTsurfAnnual.timeBase,TTsurfAnnual.AnomSurf,'.-','linewidth',1.5,'MarkerSize', 15); 
 legend(titleTag,'location','south','box','off','orientation','horizontal')
 set(gca,'xlim',plot_period,'ylim',[-3 3],'fontsize',16); box on; grid on;
+ylabel('Standard Deviations')
 title('Annual Mean OISST Standardized Temperature Anomaly');
 addSideStats(ax1, h1, surfMean, surfCum, {'2026 Mean', '(°C)'}, {'2026 Cumul.', '(°C·d)'});
 set(gcf,'color','white')
-tt = fullfile(figurePath,'AnnualAnomAllSites.png'); exportgraphics(gcf,tt); 
+switch plotRange
+    case 'full'
+        tt = fullfile(figurePath,'AnnualAnomAllSites_fullTimeRange_oisst.png'); exportgraphics(gcf,tt); 
+    case 'clim'
+        tt = fullfile(figurePath,'AnnualAnomAllSites_oisst.png'); exportgraphics(gcf,tt); 
+end
+
+% Save output to compare with surface mooring results
+oisst.daily = TTsurf;
+oisst.quarterly = TTsurfQuarterly;
+oisst.annual = TTsurfAnnual;
+save(fullfile(outputPath,'oisst_anomalies.mat'),'oisst')
 
 function addSideStats(ax, lineHandles, leftVals, rightVals, leftHeader, rightHeader)
-    if iscell(leftVals), leftVals = [leftVals{:}]; end
-    if iscell(rightVals), rightVals = [rightVals{:}]; end
+    % Convert tables/timetables to arrays
     if istable(leftVals) || istimetable(leftVals), leftVals = table2array(leftVals); end
     if istable(rightVals) || istimetable(rightVals), rightVals = table2array(rightVals); end
 
-    leftVals = leftVals(:);
-    rightVals = rightVals(:);
     n = numel(lineHandles);
-    yPos = linspace(0.75, 0.3, n);
+    % Expanded vertical extent to give multi-line blocks plenty of breathing room
+    yPos = linspace(0.8, 0.2, n);
 
     % Center X positions for left and right margin columns
     xLeft  = -0.095;
     xRight = 1.055;
 
     % Headers centered at xLeft and xRight
-    text(ax, xLeft, .9, leftHeader, 'Units', 'normalized', ...
+    text(ax, xLeft, 0.96, leftHeader, 'Units', 'normalized', ...
         'FontSize', 11, 'FontWeight', 'bold', ...
         'HorizontalAlignment', 'center', 'VerticalAlignment', 'bottom');
-    text(ax, xRight, .9, rightHeader, 'Units', 'normalized', ...
+    text(ax, xRight, 0.96, rightHeader, 'Units', 'normalized', ...
         'FontSize', 11, 'FontWeight', 'bold', ...
         'HorizontalAlignment', 'center', 'VerticalAlignment', 'bottom');
 
-    for k = 1:min([n, numel(leftVals), numel(rightVals)])
+    % Determine row count safely for cell arrays, 1D vectors, or 2D matrices
+    nLeft  = getRowCount(leftVals, n);
+    nRight = getRowCount(rightVals, n);
+
+    for k = 1:min([n, nLeft, nRight])
         c = lineHandles(k).Color;
 
+        % Extract the k-th row/element
+        lRow = getRowValues(leftVals, k, n);
+        rRow = getRowValues(rightVals, k, n);
+
+        % Slightly smaller font when stacking 4 lines vertically
+        lFontSize = getFontSize(lRow);
+        rFontSize = getFontSize(rRow);
+
+        % Format vertically (newline-separated, no commas) with '-' for NaNs
+        leftStr  = formatStatStack(lRow, '%.1f', '-');
+        rightStr = formatStatStack(rRow, '%.0f', '-');
+
         % LEFT SIDE: Centered directly under leftHeader
-        text(ax, xLeft, yPos(k), sprintf('%.2f', leftVals(k)), 'Units', 'normalized', ...
-            'Color', c, 'FontSize', 12, 'FontWeight', 'bold', ...
+        text(ax, xLeft, yPos(k), leftStr, 'Units', 'normalized', ...
+            'Color', c, 'FontSize', lFontSize, 'FontWeight', 'bold', ...
             'HorizontalAlignment', 'center', 'VerticalAlignment', 'middle');
 
         % RIGHT SIDE: Centered directly under rightHeader
-        text(ax, xRight, yPos(k), sprintf('%.1f', rightVals(k)), 'Units', 'normalized', ...
-            'Color', c, 'FontSize', 12, 'FontWeight', 'bold', ...
+        text(ax, xRight, yPos(k), rightStr, 'Units', 'normalized', ...
+            'Color', c, 'FontSize', rFontSize, 'FontWeight', 'bold', ...
             'HorizontalAlignment', 'center', 'VerticalAlignment', 'middle');
+    end
+end
+
+function str = formatStatStack(rowVals, fmtSpec, nanText)
+    parts = compose(fmtSpec, rowVals);
+    parts(isnan(rowVals)) = {char(nanText)};
+    str = strjoin(parts, newline);
+end
+
+function fs = getFontSize(rowVals)
+    if numel(rowVals) > 1
+        fs = 12; 
+    else
+        fs = 16; 
+    end
+end
+
+function count = getRowCount(vals, nLines)
+    if iscell(vals)
+        count = numel(vals);
+    elseif isvector(vals) && numel(vals) == nLines
+        count = numel(vals);
+    else
+        count = size(vals, 1);
+    end
+end
+
+function rowVals = getRowValues(vals, k, nLines)
+    if iscell(vals)
+        rowVals = vals{k};
+    elseif isvector(vals) && numel(vals) == nLines
+        rowVals = vals(k);
+    else
+        rowVals = vals(k, :);
     end
 end
