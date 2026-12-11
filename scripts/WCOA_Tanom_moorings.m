@@ -9,7 +9,7 @@ clear; close all
 
 clim_period = [datetime(2007,1,1) datetime(2026,12,31)];    % Climatology baseline time decided at 
                                                             % WCOA Temperature Indicator Workshop
-plotRange = 'clim';                                         % 'full' to plot the full time range 
+plotRange = 'full';                                         % 'full' to plot the full time range 
                                                             % for each dataset; 'clim' to plot only 
                                                             % the climatology period
 dataPath = '~/Desktop/NHLine/Temperature/WCOA_Temp_Indicator/data/';
@@ -17,10 +17,11 @@ ooiDataPath = '~/Desktop/ooidata/python/output/ctd/';
 outputPath = '~/Desktop/NHLine/Temperature/WCOA_Temp_Indicator/output/';
 
 % List mooring sites
-siteFlag{1} = 'delMar';     siteName{1} = 'Del Mar';                      
-siteFlag{2} = 'monterey';   siteName{2} = 'Monterey';
-siteFlag{3} = 'newport';    siteName{3} = 'Newport';                  
-%siteFlag{4} = 'puget';      siteName{4} = 'Puget Sound';  
+siteFlag{1} = 'delMar';             siteName{1} = 'Del Mar';                      
+siteFlag{2} = 'monterey';           siteName{2} = 'Monterey';
+siteFlag{3} = 'newport';            siteName{3} = 'Newport';                  
+siteFlag{4} = 'capeelizabeth';      siteName{4} = 'Washington';  
+%siteFlag{4} = 'puget';             siteName{4} = 'Puget Sound';  
 
 % Additional text tags for figure filenames and titles
 siteTag = num2cell(siteFlag); titleTag = num2cell(siteName);
@@ -37,10 +38,15 @@ avgNum = 2;                                     % # of Puget Sound sites to plot
                                                 % Set avgNum = 6 to plot all Puget Sound sites
 avgInd = [1 5; ...                              % Point Wells and Hansville 
           4 6];                                 % Hoodsport and Dabob Bay
+elseif any(strcmp(siteFlag,'capeelizabeth'))
+avgNum = 3;                                     % # of Washington sites to process
+                                                % Set avgNum = 4 to include all sites
+                                                % Order is NDBC 46041, OOI CE07, 
+                                                % Cha'ba, and OCNMS CE042
 else
 avgNum = 1;
 end
-saveIndexNum = length(siteName) + avgNum - 1;
+saveIndexNum = length(siteName);
 finalAnomSurf = cell(1,saveIndexNum);
 finalAnomBot = cell(1,saveIndexNum);
 timeAnom = cell(1,saveIndexNum);
@@ -65,6 +71,8 @@ maxGapDays = 30;                        % Maximum gap size (days) of anomalies t
 smooth_anomaly_step = 'after';          % Smooth anomalies before standardizing with 'before'
                                         % Smooth anomalies after standardizing with 'after'
 saveSiteFigs = true;                    % Flag to save all intermediate figures for each site
+
+maxGap = 1/24;                          % Maximum allowable gap in data when interpolating to consistent timebase (days)
 
 for siteLoop = 1:length(siteFlag)
 figurePath = ['~/Desktop/NHLine/Temperature/WCOA_Temp_Indicator/figures/moorings/',siteFlag{siteLoop},'/'];
@@ -101,24 +109,12 @@ for i = 1:length(files)
     tempBotDum{i} = temp(ind,:);  
 clear time depth temp        
 end
-maxGap = 1.5;
 time = min(cellfun(@(x) min(x, [], 'all'), timeDum)):1/24:max(cellfun(@(x) max(x, [], 'all'), timeDum));
 tempS = NaN(length(files),length(time));
 tempB = NaN(length(files),length(time));
 for i = 1:length(files)
-    bad = find(timeDum{i}(2:end)-timeDum{i}(1:end-1) > maxGap); 
-    dum = interp1(timeDum{i},tempSurfDum{i},time);
-    for j = 1:length(bad)
-        ind = find(time > timeDum{i}(bad(j)) & time < timeDum{i}(bad(j)+1));
-        dum(ind) = NaN;
-    end
-    tempS(i,:) = dum; 
-    dum = interp1(timeDum{i},tempBotDum{i},time);
-    for j = 1:length(bad)
-        ind = find(time > timeDum{i}(bad(j)) & time < timeDum{i}(bad(j)+1));
-        dum(ind) = NaN;
-    end
-    tempB(i,:) = dum; 
+    tempS(i,:) = FillData(timeDum,tempSurfDum,time);
+    tempB(i,:) = FillData(timeDum,tempBotDum,time);
 end
 if avgNum == length(files)
     tempSurf = tempS;
@@ -132,6 +128,62 @@ else
     end
 end
 clear tempSurfDum tempBotDum timeDum tempS tempB
+    case 'capeelizabeth'
+
+file = fullfile(dataPath,[siteFlag{siteLoop},'-mooring.nc']);
+time = double(ncread(file,'time'))/86400+datenum(1970,1,1);
+temp = ncread(file,'sea_water_temperature');
+timeSurf = time(1):1/24:datenum(2026,12,31,23,0,0);
+timeSurf = timeSurf(:);
+tempSurf = NaN(length(timeSurf),avgNum);
+tempSurf(:,1) = FillData(time,temp,maxGap,timeSurf);
+
+% OOI CE07 mooring
+ooi_files = dir(fullfile(ooiDataPath,'*.nc'));
+ooi_files = {ooi_files.name};
+fullPaths = cellfun(@(x) fullfile(ooiDataPath, x), ooi_files, 'UniformOutput', false);
+fileMetadata = cell2mat(cellfun(@dir, fullPaths, 'UniformOutput', false));
+ind = find(contains(ooi_files,'metbk') & contains(ooi_files,'CE07'));
+[~, latestIdx] = max([fileMetadata(ind).datenum]); ind = ind(latestIdx);
+file = char(fullPaths(ind));
+time_sbd = ncread(file,'time')/86400+datenum(1970,1,1);
+temp_sbd = ncread(file,'sea_surface_temperature');
+temp_sbd_qc = ncread(file,'sea_surface_temperature_qc_results');
+temp_sbd(temp_sbd_qc == 4) = NaN;
+if avgNum > 1
+tempSurf(:,2) = FillData(time_sbd,temp_sbd,maxGap,timeSurf);
+end
+clear temp_sbd time_sbd temp_sbd_qc
+
+% Cha'ba mooring
+file = fullfile(dataPath,'chaba.txt');
+data = readtable(file);
+time_sbd = datenum(data.Var1); 
+dt = diff(time_sbd)*24;
+temp_sbd = data.Var7;
+if avgNum > 2
+tempSurf(:,3) = FillData(time_sbd,temp_sbd,median(dt)+1,timeSurf);
+end
+clear temp_sbd time_sbd data
+
+% OCNMS CE042 mooring
+file = '~/Desktop/OCNMS/Raw_Data/FINAL_NETCDF_FILES/Hourly_Processed_Files/CE042_processed.nc';
+time_sbd = ncread(file,'time')/24+datenum(2000,1,1);
+depth = ncread(file,'depth');
+temp_sbd = ncread(file,'temperature'); temp_sbd = temp_sbd(1,:);
+temp_sbd_qc = ncread(file,'temperature_flag'); temp_sbd_qc = temp_sbd_qc(1,:);
+temp_sbd(temp_sbd_qc == 4) = NaN; 
+if avgNum > 3
+tempSurf(:,4) = interp1(time_sbd,temp_sbd,timeSurf)';
+end
+
+tempBot = NaN(size(tempSurf));  timeBot = timeSurf;
+tt1 = timetable(datetime(timeSurf,'convertFrom','datenum'), tempSurf);
+tt2 = timetable(datetime(timeBot,'convertFrom','datenum'), tempBot);
+tt = synchronize(tt1, tt2, 'daily','mean'); 
+time = tt.Time; tempSurf = tt.tempSurf'; tempBot = tt.tempBot'; 
+clear temp temp_qc tt1 tt2 tt
+
     case {'delMar','monterey'}
 file = fullfile(dataPath,[siteFlag{siteLoop},'-mooring.nc']);
 time = ncread(file,'time')/86400+datenum(1970,1,1);
@@ -173,23 +225,10 @@ temp_mfn(temp_mfn_qc == 4) = NaN;
 clear temp_sbd_qc temp_mfn_qc latestIdx 
 
 % Fill gaps with NaN and interpolate to hourly timebase
-maxGap = 1.5;
 extend_time = floor(min([time_sbd;time_mfn])*24)/24:1/24:datenum(2026,12,31,23,0,0);
-bad = find(time_sbd(2:end)-time_sbd(1:end-1) > maxGap); 
-dum = interp1(time_sbd,temp_sbd,extend_time);
-for i = 1:length(bad)
-    ind = find(extend_time > time_sbd(bad(i)) & extend_time < time_sbd(bad(i)+1));
-    dum(ind) = NaN;
-end
-temp_sbd = dum; 
-bad = find(time_mfn(2:end)-time_mfn(1:end-1) > maxGap); 
-dum = interp1(time_mfn,temp_mfn,extend_time);
-for i = 1:length(bad)
-    ind = find(extend_time > time_mfn(bad(i)) & extend_time < time_mfn(bad(i)+1));
-    dum(ind) = NaN;
-end
-temp_mfn = dum; 
-clear time_sbd time_mfn dum ind bad maxGap
+temp_sbd = FillData(time_sbd,temp_sbd,maxGap,extend_time);
+temp_mfn = FillData(time_mfn,temp_mfn,maxGap,extend_time);
+clear time_sbd time_mfn dum ind bad 
 
 % Load original 1997-2021 concatenated time series (identical to published Zenodo file)
 file = fullfile(dataPath,'nh10_hourly_data_1997_2021.nc');
@@ -250,27 +289,33 @@ anomSurf = dailyTT.TempSurf - smoothClimSurf(days,:);
 anomBot = dailyTT.TempBot - smoothClimBot(days,:);
 clear dailyClimSurf dailyClimBot SurfDummy BotDummy
 
-%% Plot temperature time series and climatologies
+% Plot temperature time series and climatologies
 switch plotRange
     case 'full'
         plot_period = [min(time) clim_period(2)];   % Display the full period for each dataset                                                                                                                    
     case 'clim'
         plot_period = clim_period;   % Display only the climatology period                                                                                                                    
 end
+
 figure(1); clf; set(gcf,'WindowStyle', 'normal')
 subplot(2,1,1); hold on
 switch siteFlag{siteLoop}
-    case 'puget'
+    case {'puget'}
 for i = 1:avgNum
     plot(time,tempSurf(i,:),'color',[colors(i,:) .5],'HandleVisibility','off'); 
 end
 for i = 1:avgNum
-    plot(dailyTT.Time,smoothClimSurf(days,i),'color',colors(i,:),'linewidth',2)
+    plot(dailyTT.time,smoothClimSurf(days,i),'color',colors(i,:),'linewidth',2)
 end
 if avgNum == length(files)
     legend('Point Wells','Carr Inlet','Twanoh','Hoodsport','Hansville','Dabob Bay','Location','NorthWest','box','off')
 else
     legend('Point Wells & Hansville','Hoodsport & Dabob Bay','Location','NorthWest','box','off')
+end
+        case 'capeelizabeth'
+for i = 1:avgNum
+    plot(time,tempSurf(i,:),'color',colors(i*2-1,:),'linewidth',1.5); 
+    legend('NDBC 46041','OOI CE07','Cha''ba','OCNMS CE042','Location','NorthWest','box','off')
 end
     otherwise
 plot(dailyTT.time,smoothClimSurf(days),'k','linewidth',1.5)
@@ -280,6 +325,9 @@ set(gca,'ylim',[6 25],'fontsize',16)
 set(gca,'xlim',plot_period)
 ylabel('\circC'); box on; grid on
 tt = ['Surface Temperature at ',siteName{siteLoop}]; title(tt)
+switch siteFlag{siteLoop}
+case 'capeelizabeth'
+otherwise
 subplot(2,1,2); hold on
 switch siteFlag{siteLoop}
     case 'puget'
@@ -303,6 +351,7 @@ end
 set(gca,'xlim',plot_period)
 ylabel('\circC'); box on; grid on
 tt = ['Bottom Temperature at ',siteName{siteLoop}]; title(tt)
+end
 set(gcf,'color','white')
 switch plotRange
     case 'full'
@@ -329,6 +378,11 @@ if avgNum == length(files)
 else
     legend('Point Wells & Hansville','Hoodsport & Dabob Bay','Location','NorthWest','box','off')
 end
+        case 'capeelizabeth'
+for i = 1:avgNum
+    plot(time(ind2),tempSurf(i,ind2),'color',colors(i*2-1,:),'linewidth',2); 
+    legend('NDBC 46041','OOI CE07','Cha''ba','OCNMS CE042','Location','NorthWest','box','off')
+end
     otherwise
 plot(dailyTT.time(ind1),smoothClimSurf(days(ind1)),'k','linewidth',1.5)
 plot(time(ind2),tempSurf(ind2),'color',red,'linewidth',1.5); 
@@ -336,6 +390,9 @@ end
 set(gca,'ylim',[6 25],'fontsize',16)
 ylabel('\circC'); box on; grid on
 tt = ['Surface Temperature at ',siteName{siteLoop}]; title(tt)
+switch siteFlag{siteLoop}
+case 'capeelizabeth'
+otherwise
 subplot(2,1,2); hold on
 switch siteFlag{siteLoop}
     case 'puget'
@@ -358,6 +415,7 @@ set(gca,'ylim',[6 25],'fontsize',16)
 end
 ylabel('\circC'); box on; grid on
 tt = ['Bottom Temperature at ',siteName{siteLoop}]; title(tt)
+end
 set(gcf,'color','white')
 tt = fullfile(figurePath,['T1_clim_20152016_',siteFlag{siteLoop},'.png']);
 if saveSiteFigs; exportgraphics(gcf,tt); end
@@ -379,6 +437,11 @@ if avgNum == length(files)
 else
     legend('Point Wells & Hansville','Hoodsport & Dabob Bay','Location','NorthWest','box','off')
 end
+        case 'capeelizabeth'
+for i = 1:avgNum
+    plot(time(ind2),tempSurf(i,ind2),'color',colors(i*2-1,:),'linewidth',2); 
+    legend('NDBC 46041','OOI CE07','Cha''ba','OCNMS CE042','Location','NorthWest','box','off')
+end
     otherwise
 plot(dailyTT.time(ind1),smoothClimSurf(days(ind1)),'k','linewidth',1.5)
 plot(time(ind2),tempSurf(ind2),'color',red,'linewidth',1.5); 
@@ -386,6 +449,9 @@ end
 set(gca,'ylim',[6 25],'fontsize',16)
 ylabel('\circC'); box on; grid on
 tt = ['Surface Temperature at ',siteName{siteLoop}]; title(tt)
+switch siteFlag{siteLoop}
+case 'capeelizabeth'
+otherwise
 subplot(2,1,2); hold on
 switch siteFlag{siteLoop}
     case 'puget'
@@ -408,10 +474,11 @@ set(gca,'ylim',[6 25],'fontsize',16)
 end
 ylabel('\circC'); box on; grid on
 tt = ['Bottom Temperature at ',siteName{siteLoop}]; title(tt)
+end
 set(gcf,'color','white')
 tt = fullfile(figurePath,['T1_clim_20252026_',siteFlag{siteLoop},'.png']);
 if saveSiteFigs; exportgraphics(gcf,tt); end
-%% Calculate daily climatology of standard deviation of anomaly, 
+% Calculate daily climatology of standard deviation of anomaly, 
 % replicate in a dummy variable, then apply 90-day running mean
 % and retain the middle section
 dailyStdSurf = groupsummary(anomSurf, string(dailyTT.time, 'MM-dd'), @(x) std(x, 'omitnan'));
@@ -429,6 +496,9 @@ switch siteFlag{siteLoop}
     otherwise
         numLoops = 1;
 end
+switch siteFlag{siteLoop}
+case 'capeelizabeth'
+otherwise
 for i = 1:numLoops
 figure(4); clf; set(gcf,'WindowStyle', 'normal')
 subplot(2,1,1); hold on
@@ -443,6 +513,9 @@ set(gca,'ylim',[-6 6],'fontsize',16)
 set(gca,'xlim',plot_period)
 ylabel('\circC')
 tt = ['Surface Temperature Anomaly and Standard Deviation at ',titleTag{siteLoop}{i}]; title(tt)
+switch siteFlag{siteLoop}
+case 'capeelizabeth'
+otherwise
 subplot(2,1,2); hold on
 plot(dailyTT.time,anomBot(:,i),'color',blue,'linewidth',1)
 fill([dailyTT.time',fliplr(dailyTT.time')],[stdBot(days,i)',fliplr(-stdBot(days,i)')],'k','FaceAlpha',0.1,'EdgeColor','none','HandleVisibility','off')      
@@ -456,8 +529,14 @@ set(gca,'xlim',plot_period)
 legend('T Anomaly','T Anomaly Std Clim','T Anomaly Std Clim (Smoothed)','box','off','location','southeast')
 ylabel('\circC')
 tt = ['Bottom Temperature Anomaly and Standard Deviation at ',titleTag{siteLoop}{i}]; title(tt)
+end
 set(gcf,'color','white')
-tt = fullfile(figurePath,['T2_anomstd_',char(siteTag{siteLoop}{i}),'.png']);
+switch plotRange
+    case 'full'
+        tt = fullfile(figurePath,['T2_anomstd_fullTimeRange_',siteFlag{siteLoop},'.png']);
+    case 'clim'
+        tt = fullfile(figurePath,['T2_anomstd_',char(siteTag{siteLoop}{i}),'.png']);
+end
 if saveSiteFigs; exportgraphics(gcf,tt); end
 
 figure(5); clf; set(gcf,'WindowStyle', 'normal')
@@ -474,6 +553,9 @@ set(gca,'ylim',[-6 6],'fontsize',16)
 set(gca,'xlim',[datetime(2015,1,1) datetime(2017,1,1)])
 ylabel('\circC')
 tt = ['Surface Temperature Anomaly and Standard Deviation at ',titleTag{siteLoop}{i}]; title(tt)
+switch siteFlag{siteLoop}
+case 'capeelizabeth'
+otherwise
 subplot(2,1,2); hold on
 plot(dailyTT.time(ind),anomBot(ind,i),'color',blue,'linewidth',1.5)
 fill([dailyTT.time(ind)',fliplr(dailyTT.time(ind)')],[stdBot(days(ind),i)',fliplr(-stdBot(days(ind),i)')],'k','FaceAlpha',0.1,'EdgeColor','none','HandleVisibility','off')      
@@ -487,6 +569,7 @@ set(gca,'xlim',[datetime(2015,1,1) datetime(2017,1,1)])
 legend('T Anomaly','T Anomaly Std Clim','T Anomaly Std Clim (Smoothed)','box','off','location','southeast')
 ylabel('\circC')
 tt = ['Bottom Temperature Anomaly and Standard Deviation at ',titleTag{siteLoop}{i}]; title(tt)
+end
 set(gcf,'color','white')
 tt = fullfile(figurePath,['T2_anomstd_20152016_',char(siteTag{siteLoop}{i}),'.png']);
 if saveSiteFigs; exportgraphics(gcf,tt); end
@@ -505,6 +588,9 @@ set(gca,'ylim',[-6 6],'fontsize',16)
 set(gca,'xlim',[datetime(2025,1,1) datetime(2027,1,1)])
 ylabel('\circC')
 tt = ['Surface Temperature Anomaly and Standard Deviation at ',titleTag{siteLoop}{i}]; title(tt)
+switch siteFlag{siteLoop}
+case 'capeelizabeth'
+otherwise
 subplot(2,1,2); hold on
 plot(dailyTT.time(ind),anomBot(ind),'color',blue,'linewidth',1.5)
 fill([dailyTT.time(ind)',fliplr(dailyTT.time(ind)')],[stdBot(days(ind),i)',fliplr(-stdBot(days(ind),i)')],'k','FaceAlpha',0.1,'EdgeColor','none','HandleVisibility','off')      
@@ -518,88 +604,55 @@ set(gca,'xlim',[datetime(2025,1,1) datetime(2027,1,1)])
 legend('T Anomaly','T Anomaly Std Clim','T Anomaly Std Clim (Smoothed)','box','off','location','southeast')
 ylabel('\circC')
 tt = ['Bottom Temperature Anomaly and Standard Deviation at ',titleTag{siteLoop}{i}]; title(tt)
+end
 set(gcf,'color','white')
 tt = fullfile(figurePath,['T2_anomstd_20252026_',char(siteTag{siteLoop}{i}),'.png']);
 if saveSiteFigs; exportgraphics(gcf,tt); end
 end
-%% Standardize anomaly using the smoothed daily climatological variability
+end
+% Standardize anomaly using the smoothed daily climatological variability
 % and smooth standardized anomaly with running mean filter
 minValidPoints = ceil(winLengthAnomaly(1) * minCoverage);
+
 switch smooth_anomaly_step
     case 'before'
-smoothAnomSurf = movmean(anomSurf, winLengthAnomaly, 'omitnan');
-smoothAnomBot = movmean(anomBot, winLengthAnomaly, 'omitnan');
-validCount = movsum(~isnan(anomSurf), winLengthAnomaly);
-smoothAnomSurf(validCount < minValidPoints) = NaN;
-validCount = movsum(~isnan(anomBot), winLengthAnomaly);
-smoothAnomBot(validCount < minValidPoints) = NaN;
-% Retain NaNs for any gaps larger than maxGapDays
-isMissing  = isnan(anomSurf(:)); 
-edges      = diff([false; isMissing; false]);
-gapStarts  = find(edges == 1);
-gapEnds    = find(edges == -1) - 1;
-gapLengths = gapEnds - gapStarts + 1;
-largeGapMask = false(size(anomSurf));
-for k = 1:numel(gapLengths)
-    if gapLengths(k) > maxGapDays
-        largeGapMask(gapStarts(k):gapEnds(k)) = true;
-    end
-end
-smoothAnomSurf(largeGapMask) = NaN;
-
-isMissing  = isnan(anomBot(:)); 
-edges      = diff([false; isMissing; false]);
-gapStarts  = find(edges == 1);
-gapEnds    = find(edges == -1) - 1;
-gapLengths = gapEnds - gapStarts + 1;
-largeGapMask = false(size(anomBot));
-for k = 1:numel(gapLengths)
-    if gapLengths(k) > maxGapDays
-        largeGapMask(gapStarts(k):gapEnds(k)) = true;
-    end
-end
-smoothAnomBot(largeGapMask) = NaN;
-stdAnomSurf = smoothAnomSurf;
-stdAnomBot = smoothAnomBot;
-% Standardize anomaly with smoothed std climatology
-smoothAnomSurf = smoothAnomSurf ./ stdSurf(days);
-smoothAnomBot = smoothAnomBot ./ stdBot(days);
+        smoothAnomSurf = movmean(anomSurf, winLengthAnomaly, 'omitnan');
+        smoothAnomBot  = movmean(anomBot,  winLengthAnomaly, 'omitnan');
+        
+        smoothAnomSurf(movsum(~isnan(anomSurf), winLengthAnomaly) < minValidPoints) = NaN;
+        smoothAnomBot( movsum(~isnan(anomBot),  winLengthAnomaly) < minValidPoints) = NaN;
+        
+        smoothAnomSurf(getLargeGapMask(anomSurf, maxGapDays)) = NaN;
+        smoothAnomBot( getLargeGapMask(anomBot,  maxGapDays)) = NaN;
+        
+        stdAnomSurf = smoothAnomSurf;
+        stdAnomBot  = smoothAnomBot;
+        
+        % Standardize anomaly with smoothed std climatology
+        smoothAnomSurf = smoothAnomSurf ./ stdSurf(days);
+        smoothAnomBot  = smoothAnomBot  ./ stdBot(days);
 
     case 'after'
-stdAnomSurf = anomSurf ./ stdSurf(days);
-stdAnomBot = anomBot ./ stdBot(days);
-smoothAnomSurf = movmean(stdAnomSurf, winLengthAnomaly, 'omitnan');
-smoothAnomBot = movmean(stdAnomBot, winLengthAnomaly, 'omitnan');
-validCount = movsum(~isnan(stdAnomSurf), winLengthAnomaly);
-smoothAnomSurf(validCount < minValidPoints | isnan(stdAnomSurf)) = NaN;
-validCount = movsum(~isnan(stdAnomBot), winLengthAnomaly);
-smoothAnomBot(validCount < minValidPoints | isnan(stdAnomBot)) = NaN;
-% Retain NaNs for any gaps larger than maxGapDays
-isMissing  = isnan(anomSurf(:)); 
-edges      = diff([false; isMissing; false]);
-gapStarts  = find(edges == 1);
-gapEnds    = find(edges == -1) - 1;
-gapLengths = gapEnds - gapStarts + 1;
-largeGapMask = false(size(anomSurf));
-for k = 1:numel(gapLengths)
-    if gapLengths(k) > maxGapDays
-        largeGapMask(gapStarts(k):gapEnds(k)) = true;
-    end
-end
-smoothAnomSurf(largeGapMask) = NaN;
+        stdAnomSurf = anomSurf ./ stdSurf(days,:);
+        stdAnomBot  = anomBot  ./ stdBot(days,:);
 
-isMissing  = isnan(anomBot(:)); 
-edges      = diff([false; isMissing; false]);
-gapStarts  = find(edges == 1);
-gapEnds    = find(edges == -1) - 1;
-gapLengths = gapEnds - gapStarts + 1;
-largeGapMask = false(size(anomBot));
-for k = 1:numel(gapLengths)
-    if gapLengths(k) > maxGapDays
-        largeGapMask(gapStarts(k):gapEnds(k)) = true;
-    end
-end
-smoothAnomBot(largeGapMask) = NaN;
+        % Average standardized, unsmoothed anomalies at WA sites
+        switch siteFlag{siteLoop}
+            case 'capeelizabeth'
+                stdAnomSurf = mean(stdAnomSurf,2,'omitnan');
+                stdAnomBot = mean(stdAnomBot,2,'omitnan');
+                anomSurf = mean(anomSurf,2,'omitnan');
+                anomBot = mean(anomBot,2,'omitnan');
+        end
+        
+        smoothAnomSurf = movmean(stdAnomSurf, winLengthAnomaly, 'omitnan');
+        smoothAnomBot  = movmean(stdAnomBot,  winLengthAnomaly, 'omitnan');
+        
+        smoothAnomSurf(movsum(~isnan(stdAnomSurf), winLengthAnomaly) < minValidPoints) = NaN;
+        smoothAnomBot( movsum(~isnan(stdAnomBot),  winLengthAnomaly) < minValidPoints) = NaN;
+        
+        smoothAnomSurf(getLargeGapMask(stdAnomSurf, maxGapDays)) = NaN;
+        smoothAnomBot( getLargeGapMask(stdAnomBot,  maxGapDays)) = NaN;
 end
 clear dailyStdSurf dailyStdBot stdDummySurf stdDummyBot 
 
@@ -612,17 +665,20 @@ end
 for i = 1:numLoops
 figure(7); clf; set(gcf,'WindowStyle', 'normal')
 subplot(2,1,1)
-yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold on
+plot(dailyTT.time,zeros(size(dailyTT.time)),'k','linewidth',1.5,'HandleVisibility','off'); hold on
 plot(dailyTT.time,anomSurf(:,i),'color',blue,'linewidth',1.5); 
 plot(dailyTT.time,stdAnomSurf(:,i),'color',green,'linewidth',1.5)
 plot(dailyTT.time,smoothAnomSurf(:,i),'color',magenta,'linewidth',2); 
 set(gca,'ylim',[-6 6],'fontsize',16); box on; grid on
 set(gca,'xlim',plot_period)
 tt = ['Surface Standardized Temperature Anomaly at ',titleTag{siteLoop}{i}];title(tt)
+switch siteFlag{siteLoop}
+case 'capeelizabeth'
+otherwise
 subplot(2,1,2)
-yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold on
+plot(dailyTT.time,zeros(size(dailyTT.time)),'k','linewidth',1.5,'HandleVisibility','off'); hold on
 plot(dailyTT.time,anomBot(:,i),'color',blue,'linewidth',1.5); 
-plot(dailyTT.time,stdAnomSurf(:,i),'color',green,'linewidth',1.5)
+plot(dailyTT.time,stdAnomBot(:,i),'color',green,'linewidth',1.5)
 plot(dailyTT.time,smoothAnomBot(:,i),'color',magenta,'linewidth',2); 
 switch smooth_anomaly_step
     case 'before'
@@ -633,6 +689,7 @@ end
 set(gca,'ylim',[-6 6],'fontsize',16); box on; grid on
 set(gca,'xlim',plot_period)
 tt = ['Bottom Standardized Temperature Anomaly at ', titleTag{siteLoop}{i}]; title(tt);
+end
 set(gcf,'color','white')
 switch filterDirection
     case 'centered'
@@ -650,15 +707,18 @@ if saveSiteFigs; exportgraphics(gcf,tt); end
 figure(8); clf; set(gcf,'WindowStyle', 'normal')
 ind = find(dailyTT.time > datetime(2015,1,1) & dailyTT.time < datetime(2017,1,1));
 subplot(2,1,1)
-yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold on
+plot(dailyTT.time,zeros(size(dailyTT.time)),'k','linewidth',1.5,'HandleVisibility','off'); hold on
 plot(dailyTT.time(ind),anomSurf(ind,i),'color',blue,'linewidth',1.5); 
 plot(dailyTT.time(ind),stdAnomSurf(ind,i),'color',green,'linewidth',1.5)
 plot(dailyTT.time(ind),smoothAnomSurf(ind,i),'color',magenta,'linewidth',2); 
 set(gca,'ylim',[-6 6],'fontsize',16); box on; grid on
 set(gca,'xlim',[datetime(2015,1,1) datetime(2017,1,1)])
 tt = ['Surface Standardized Temperature Anomaly at ', titleTag{siteLoop}{i}]; title(tt);
+switch siteFlag{siteLoop}
+case 'capeelizabeth'
+otherwise
 subplot(2,1,2)
-yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold on
+plot(dailyTT.time,zeros(size(dailyTT.time)),'k','linewidth',1.5,'HandleVisibility','off'); hold on
 plot(dailyTT.time(ind),anomBot(ind,i),'color',blue,'linewidth',1.5); 
 plot(dailyTT.time(ind),stdAnomBot(ind,i),'color',green,'linewidth',1.5)
 plot(dailyTT.time(ind),smoothAnomBot(ind,i),'color',magenta,'linewidth',2); 
@@ -671,6 +731,7 @@ end
 set(gca,'ylim',[-6 6],'fontsize',16); box on; grid on
 set(gca,'xlim',[datetime(2015,1,1) datetime(2017,1,1)])
 tt = ['Bottom Standardized Temperature Anomaly at ', titleTag{siteLoop}{i}]; title(tt);
+end
 set(gcf,'color','white')
 switch filterDirection
     case 'centered'
@@ -683,14 +744,18 @@ if saveSiteFigs; exportgraphics(gcf,tt); end
 figure(9); clf; set(gcf,'WindowStyle', 'normal')
 ind = find(dailyTT.time > datetime(2025,1,1) & dailyTT.time < datetime(2027,1,1));
 subplot(2,1,1)
-yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold on
+plot(dailyTT.time,zeros(size(dailyTT.time)),'k','linewidth',1.5,'HandleVisibility','off'); hold on
 plot(dailyTT.time(ind),anomSurf(ind,i),'color',blue,'linewidth',1.5); 
 plot(dailyTT.time(ind),stdAnomSurf(ind,i),'color',green,'linewidth',1.5)
 plot(dailyTT.time(ind),smoothAnomSurf(ind,i),'color',magenta,'linewidth',2); 
 set(gca,'ylim',[-6 12],'fontsize',16); box on; grid on
 set(gca,'xlim',[datetime(2025,1,1) datetime(2027,1,1)])
 tt = ['Surface Standardized Temperature Anomaly at ', titleTag{siteLoop}{i}]; title(tt);
+switch siteFlag{siteLoop}
+case 'capeelizabeth'
+otherwise
 subplot(2,1,2)
+plot(dailyTT.time,zeros(size(dailyTT.time)),'k','linewidth',1.5,'HandleVisibility','off'); hold on
 yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold on
 plot(dailyTT.time(ind),anomBot(ind,i),'color',blue,'linewidth',1.5); 
 plot(dailyTT.time(ind),stdAnomBot(ind,i),'color',green,'linewidth',1.5)
@@ -704,6 +769,7 @@ end
 set(gca,'ylim',[-6 12],'fontsize',16); box on; grid on
 set(gca,'xlim',[datetime(2025,1,1) datetime(2027,1,1)])
 tt = ['Bottom Standardized Temperature Anomaly at ', titleTag{siteLoop}{i}]; title(tt);
+end
 set(gcf,'color','white')
 switch filterDirection
     case 'centered'
@@ -719,7 +785,7 @@ finalAnomBot{siteLoop+i-1} = smoothAnomBot(:,i);
 timeAnom{siteLoop+i-1} = dailyTT.time;
 end
 end
-%% Calculate Quarterly and Annual Means of standardized smoothed temperature anomalies and plot
+%% Calculate Quarterly and Annual Means of standardized smoothed temperature anomalies at all sites
 timeBase = min(cellfun(@(x) min(x, [], 'all'), timeAnom)):1:max(cellfun(@(x) max(x, [], 'all'), timeAnom)); 
 timeBase = timeBase(:);
 switch plotRange
@@ -762,14 +828,14 @@ botQ4Cum = sum(TTbot.AnomBot(ind,:),1,'omitnan');
 
 figurePath = [fileparts(strip(figurePath, 'right', filesep)), filesep];
 figure(10); clf; set(gcf,'WindowStyle', 'normal')
-ax1 = subplot(2,1,1); colororder(ax1,[red; blue; green; purple; gold])
-yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold on
+ax1 = subplot(2,1,1); colororder(ax1,[gold; red; blue; green; purple]); hold(ax1,'on')
+plot(ax1, dailyTT.time,zeros(size(dailyTT.time)),'k','linewidth',1.5,'HandleVisibility','off'); 
 plot(ax1, TTsurf.timeBase,TTsurf.AnomSurf,'linewidth',1.5); 
 set(gca,'xlim',plot_period,'ylim',[-5 5],'ytick',-5:1:5,'fontsize',16); box on; grid on;
 ylabel('Standard Deviations')
 title('Daily Surface Standardized Temperature Anomaly');
-ax2 = subplot(2,1,2); colororder(ax2,[red; blue; green; purple; gold])
-yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold on
+ax2 = subplot(2,1,2); colororder(ax2,[gold; red; blue; green; purple]); hold(ax2,'on')
+plot(ax2, dailyTT.time,zeros(size(dailyTT.time)),'k','linewidth',1.5,'HandleVisibility','off'); 
 plot(ax2, TTbot.timeBase,TTbot.AnomBot,'linewidth',1.5); 
 legend(string([titleTag{:}]),'location','north','box','off','orientation','horizontal')
 set(gca,'xlim',plot_period,'ylim',[-5 5],'ytick',-5:1:5,'fontsize',16); box on; grid on;
@@ -789,13 +855,13 @@ load(fullfile(outputPath,'oisst_anomalies.mat'),'oisst')
 figure(11); clf; set(gcf,'WindowStyle', 'normal','position',[515 700 1394 420])
 ind = find(TTsurf.timeBase > datetime(2015,1,1) & TTsurf.timeBase < datetime(2017,1,1)); TTtemp = TTsurf(ind,:);
 ind = find(oisst.daily.timeBase > datetime(2015,1,1) & oisst.daily.timeBase < datetime(2017,1,1)); TToisst = oisst.daily(ind,:);
-ax1 = subplot(1,1,1); colororder(ax1,[red; blue; green; purple; gold])
-yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold on; 
+ax1 = subplot(1,1,1); colororder(ax1,[red; blue; green; purple]); hold(ax1,'on')
+plot(ax1, dailyTT.time,zeros(size(dailyTT.time)),'k','linewidth',1.5,'HandleVisibility','off'); 
 p1 = plot(ax1, TTtemp.timeBase,TTtemp.AnomSurf,'linewidth',2); 
-p2 = plot(ax1, TToisst.timeBase,TToisst.AnomSurf,'--','linewidth',2); 
+p2 = plot(ax1, TToisst.timeBase,TToisst.AnomSurf,'--','linewidth',2,'HandleVisibility','off'); 
 set(p1, {'Color'}, num2cell(ax1.ColorOrder(1:numel(p1), :), 2))
 set(p2, {'Color'}, num2cell(ax1.ColorOrder(1:numel(p2), :), 2))
-legend([string([titleTag{:}]) string(titleTag)+" OISST"],'location','south','box','off','orientation','horizontal')
+legend(string([titleTag{:}]),'location','south','box','off','orientation','horizontal')
 set(gca,'xlim',[datetime(2015,1,1) datetime(2017,1,1)])
 set(gca,'ylim',[-5 5],'ytick',-5:1:5,'fontsize',16); box on; grid on;
 ylabel('Standard Deviations')
@@ -806,13 +872,13 @@ tt = fullfile(figurePath,'DailyAnomAllSites_20152016_moorings_oisst.png'); expor
 figure(12); clf; set(gcf,'WindowStyle', 'normal','position',[515 700 1394 420])
 ind = find(TTsurf.timeBase > datetime(2025,1,1) & TTsurf.timeBase < datetime(2027,1,1)); TTtemp = TTsurf(ind,:);
 ind = find(oisst.daily.timeBase > datetime(2025,1,1) & oisst.daily.timeBase < datetime(2027,1,1)); TToisst = oisst.daily(ind,:);
-ax1 = subplot(1,1,1); colororder(ax1,[red; blue; green; purple; gold])
-yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold on; 
+ax1 = subplot(1,1,1); colororder(ax1,[red; blue; green; purple]); hold(ax1,'on')
+plot(ax1, dailyTT.time,zeros(size(dailyTT.time)),'k','linewidth',1.5,'HandleVisibility','off'); 
 p1 = plot(ax1, TTtemp.timeBase,TTtemp.AnomSurf,'linewidth',2); 
-p2 = plot(ax1, TToisst.timeBase,TToisst.AnomSurf,'--','linewidth',2); 
+p2 = plot(ax1, TToisst.timeBase,TToisst.AnomSurf,'--','linewidth',2,'HandleVisibility','off'); 
 set(p1, {'Color'}, num2cell(ax1.ColorOrder(1:numel(p1), :), 2))
 set(p2, {'Color'}, num2cell(ax1.ColorOrder(1:numel(p2), :), 2))
-legend([string([titleTag{:}]) string(titleTag)+" OISST"],'location','south','box','off','orientation','horizontal')
+legend(string([titleTag{:}]),'location','south','box','off','orientation','horizontal')
 set(gca,'xlim',[datetime(2025,1,1) datetime(2027,1,1)])
 set(gca,'ylim',[-5 5],'ytick',-5:1:5,'fontsize',16); box on; grid on;
 ylabel('Standard Deviations')
@@ -821,8 +887,8 @@ set(gcf,'color','white')
 tt = fullfile(figurePath,'DailyAnomAllSites_20252026_moorings_oisst.png'); exportgraphics(gcf,tt); 
 
 figure(13); clf; set(gcf,'WindowStyle', 'normal')
-ax1 = subplot(2,1,1); colororder(ax1,[red; blue; green; purple; gold])
-yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold(ax1,'on')
+ax1 = subplot(2,1,1); colororder(ax1,[gold; red; blue; green; purple]); hold(ax1,'on')
+plot(ax1, dailyTT.time,zeros(size(dailyTT.time)),'k','linewidth',1.5,'HandleVisibility','off'); 
 h1 = plot(ax1, TTsurfQuarterly.timeBase,TTsurfQuarterly.AnomSurf,'.-','linewidth',1.5,'MarkerSize', 15); 
 legend(string([titleTag{:}]),'location','south','box','off','orientation','horizontal')
 set(gca,'xlim',plot_period,'ylim',[-3 3],'fontsize',16); box on; grid on;
@@ -831,8 +897,8 @@ title('Quarterly Mean Surface Standardized Temperature Anomaly');
 leftVals  = [surfQ1Mean; surfQ2Mean; surfQ3Mean; surfQ4Mean].';
 rightVals = [surfQ1Cum;  surfQ2Cum;  surfQ3Cum;  surfQ4Cum].';
 addSideStats(ax1, h1, leftVals, rightVals, {'2026 Mean', '(\sigma)'}, {'2026 Cumul.', '(\sigma·days)'});
-ax2 = subplot(2,1,2); colororder(ax2,[red; blue; green; purple; gold])
-yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold(ax2,'on')
+ax2 = subplot(2,1,2); colororder(ax2,[gold; red; blue; green; purple]); hold(ax2,'on')
+plot(ax2, dailyTT.time,zeros(size(dailyTT.time)),'k','linewidth',1.5,'HandleVisibility','off'); 
 h2 = plot(ax2, TTbotQuarterly.timeBase,TTbotQuarterly.AnomBot,'.-','linewidth',1.5,'MarkerSize', 15); 
 set(gca,'xlim',plot_period,'ylim',[-3 3],'fontsize',16); box on; grid on;
 ylabel('Standard Deviations')
@@ -849,16 +915,16 @@ switch plotRange
 end
 
 figure(14); clf; set(gcf,'WindowStyle', 'normal')
-ax1 = subplot(2,1,1); colororder(ax1,[red; blue; green; purple; gold])
-yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold(ax1,'on')
+ax1 = subplot(2,1,1); colororder(ax1,[gold; red; blue; green; purple]); hold(ax1,'on')
+plot(ax1, dailyTT.time,zeros(size(dailyTT.time)),'k','linewidth',1.5,'HandleVisibility','off'); 
 h1 = plot(ax1, TTsurfAnnual.timeBase,TTsurfAnnual.AnomSurf,'.-','linewidth',1.5,'MarkerSize', 15); 
 legend(string([titleTag{:}]),'location','south','box','off','orientation','horizontal')
 set(gca,'xlim',plot_period,'ylim',[-3 3],'fontsize',16); box on; grid on;
 ylabel('Standard Deviations')
 title('Annual Mean Surface Standardized Temperature Anomaly');
 addSideStats(ax1, h1, surfMean, surfCum, {'2026 Mean', '(\sigma)'}, {'2026 Cumul.', '(\sigma·days)'});
-ax2 = subplot(2,1,2); colororder(ax2,[red; blue; green; purple; gold])
-yline(0,'k','linewidth',1.5,'HandleVisibility','off'); hold(ax2,'on')
+ax2 = subplot(2,1,2); colororder(ax2,[gold; red; blue; green; purple]); hold(ax2,'on')
+plot(ax2, dailyTT.time,zeros(size(dailyTT.time)),'k','linewidth',1.5,'HandleVisibility','off'); 
 h2 = plot(ax2, TTbotAnnual.timeBase,TTbotAnnual.AnomBot,'.-','linewidth',1.5,'MarkerSize', 15); 
 set(gca,'xlim',plot_period,'ylim',[-3 3],'fontsize',16); box on; grid on;
 ylabel('Standard Deviations')
@@ -883,7 +949,7 @@ function addSideStats(ax, lineHandles, leftVals, rightVals, leftHeader, rightHea
 
     n = numel(lineHandles);
     % Expanded vertical extent to give multi-line blocks plenty of breathing room
-    yPos = linspace(0.8, 0.2, n);
+    yPos = linspace(0.8, 0.05, n);
 
     % Center X positions for left and right margin columns
     xLeft  = -0.095;
@@ -961,3 +1027,33 @@ function rowVals = getRowValues(vals, k, nLines)
         rowVals = vals(k, :);
     end
 end
+
+function largeGapMask = getLargeGapMask(data, maxGapDays)
+    isMissing    = isnan(data(:));
+    edges        = diff([false; isMissing; false]);
+    gapStarts    = find(edges == 1);
+    gapEnds      = find(edges == -1) - 1;
+    gapLengths   = gapEnds - gapStarts + 1;
+    largeGapMask = false(size(data));
+    for k = 1:numel(gapLengths)
+        if gapLengths(k) > maxGapDays
+            largeGapMask(gapStarts(k):gapEnds(k)) = true;
+        end
+    end
+end
+
+function dataOut = FillData(timeIn,dataIn,maxGap,timeOut)
+
+% maxGap - maximum allowable gap in data (days)
+% timeStep - timeStep for interpolated time series (days)
+
+% Interpolate to timeStep while retaining large data gaps
+bad = find(timeIn(2:end)-timeIn(1:end-1) > maxGap); 
+dum = interp1(timeIn,dataIn,timeOut);
+for i = 1:length(bad)
+    ind = find(timeOut > timeIn(bad(i)) & timeOut < timeIn(bad(i)+1));
+    dum(ind) = NaN;
+end
+dataOut = dum; 
+end
+
