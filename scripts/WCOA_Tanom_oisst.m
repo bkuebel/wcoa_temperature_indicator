@@ -16,13 +16,16 @@ dataPath = '~/Desktop/NHLine/Temperature/WCOA_Temp_Indicator/data/';
 outputPath = '~/Desktop/NHLine/Temperature/WCOA_Temp_Indicator/output/';
 
 % List mooring sites
-siteFlag{1} = 'delMar';     siteName{1} = 'Del Mar';                      
-siteFlag{2} = 'monterey';   siteName{2} = 'Monterey';
-siteFlag{3} = 'newport';    siteName{3} = 'Newport';                  
-%siteFlag{4} = 'puget';      siteName{4} = 'Puget Sound';  
+siteFlag{1} = 'delmar';         siteName{1} = 'Del Mar';                      
+siteFlag{2} = 'monterey';       siteName{2} = 'Monterey';
+siteFlag{3} = 'newport';        siteName{3} = 'Newport';                  
+siteFlag{4} = 'capeelizabeth';  siteName{4} = 'Cape Elizabeth'; 
+siteFlag{5} = 'graysharbor';    siteName{5} = 'Grays Harbor';
+siteFlag{6} = 'chaba';          siteName{6} = 'Cha''ba';
 
 % Additional text tags for figure filenames and titles
 siteTag = siteFlag; titleTag = siteName;
+combineSites = 4:6;             % WA sites to be averaged together
 
 % Set up line colors based on cmocean phase colormap
 colors = cmocean('phase',8); 
@@ -31,6 +34,7 @@ purple = colors(4,:); blue = colors(5,:); green = colors(7,:);
 
 finalAnomSurf = cell(1,length(siteFlag));
 timeAnom = cell(1,length(siteFlag));
+dailySST = cell(1,length(siteFlag));
 
 % Choose filters for smoothing of climatology and anomaly
 filterType = 'running_mean';            % 'running_mean' or 'lanczos' filter for daily climatology
@@ -334,32 +338,48 @@ exportgraphics(gcf,tt)
 % indicators at multiple sites together
 finalAnomSurf{siteLoop} = smoothAnomSurf;
 timeAnom{siteLoop} = TT.time;
+dailySST{siteLoop} = TT.sst;
 end
-%%
+
+%% Calculate Quarterly and Annual Means of standardized smoothed anomalies at all sites
 timeBase = min(cellfun(@(x) min(x, [], 'all'), timeAnom)):1:max(cellfun(@(x) max(x, [], 'all'), timeAnom)); timeBase = timeBase(:);
+timeBase = timeBase(:);
 switch plotRange
     case 'full'
         plot_period = [timeBase(1) clim_period(2)];                                                                                                                       
 end
 AnomSurfInt = cellfun(@(x, y) interp1(x, y, timeBase),timeAnom,finalAnomSurf,'UniformOutput',false);
+SST = cellfun(@(x, y) interp1(x, y, timeBase),timeAnom,dailySST,'UniformOutput',false);
+
+% Average Washington sites together
+combinedAnom = mean(cat(2,AnomSurfInt{combineSites}),2,'omitnan');
+newAnomSurfInt = AnomSurfInt(1:combineSites(1)-1);
+newAnomSurfInt{combineSites(1)} = combinedAnom;
+AnomSurfInt = newAnomSurfInt;
+
 TTsurf = timetable(timeBase, [AnomSurfInt{:}],'VariableNames',{'AnomSurf'});
 TTsurfQuarterly = retime(TTsurf,'quarterly','mean');
 TTsurfAnnual = retime(TTsurf,'yearly','mean');
 ind = find(timeBase >= datetime(2026,1,1) & timeBase <= datetime(2026,12,31));
 surfMean = mean(TTsurf.AnomSurf(ind,:),1,'omitnan');
-surfCum = sum(TTsurf.AnomSurf(ind,:),1,'omitnan');
+validCount = sum(~isnan(TTsurf.AnomSurf(ind,:)), 1);
+surfCum = sum(TTsurf.AnomSurf(ind,:),1,'omitnan') .* (length(ind)./validCount);
 ind = find(timeBase >= datetime(2026,1,1) & timeBase <= datetime(2026,3,31));
 surfQ1Mean = mean(TTsurf.AnomSurf(ind,:),1,'omitnan');
-surfQ1Cum = sum(TTsurf.AnomSurf(ind,:),1,'omitnan');
+validCount = sum(~isnan(TTsurf.AnomSurf(ind,:)), 1);
+surfQ1Cum = sum(TTsurf.AnomSurf(ind,:),1,'omitnan') .* (length(ind)./validCount);
 ind = find(timeBase >= datetime(2026,4,1) & timeBase <= datetime(2026,6,30));
 surfQ2Mean = mean(TTsurf.AnomSurf(ind,:),1,'omitnan');
-surfQ2Cum = sum(TTsurf.AnomSurf(ind,:),1,'omitnan');
+validCount = sum(~isnan(TTsurf.AnomSurf(ind,:)), 1);
+surfQ2Cum = sum(TTsurf.AnomSurf(ind,:),1,'omitnan') .* (length(ind)./validCount);
 ind = find(timeBase >= datetime(2026,7,1) & timeBase <= datetime(2026,9,30));
 surfQ3Mean = mean(TTsurf.AnomSurf(ind,:),1,'omitnan');
-surfQ3Cum = sum(TTsurf.AnomSurf(ind,:),1,'omitnan');
+validCount = sum(~isnan(TTsurf.AnomSurf(ind,:)), 1);
+surfQ3Cum = sum(TTsurf.AnomSurf(ind,:),1,'omitnan') .* (length(ind)./validCount);
 ind = find(timeBase >= datetime(2026,10,1) & timeBase <= datetime(2026,12,31));
 surfQ4Mean = mean(TTsurf.AnomSurf(ind,:),1,'omitnan');
-surfQ4Cum = sum(TTsurf.AnomSurf(ind,:),1,'omitnan');
+validCount = sum(~isnan(TTsurf.AnomSurf(ind,:)), 1);
+surfQ4Cum = sum(TTsurf.AnomSurf(ind,:),1,'omitnan') .* (length(ind)./validCount);
 
 figurePath = [fileparts(strip(figurePath, 'right', filesep)), filesep];
 figure(10); clf; set(gcf,'WindowStyle', 'normal','position',[515 700 1394 420])
@@ -428,6 +448,8 @@ switch plotRange
 end
 
 % Save output to compare with surface mooring results
+oisst.SST = SST;
+oisst.time = timeBase;
 oisst.daily = TTsurf;
 oisst.quarterly = TTsurfQuarterly;
 oisst.annual = TTsurfAnnual;
